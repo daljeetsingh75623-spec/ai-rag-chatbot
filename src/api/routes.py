@@ -16,6 +16,7 @@ from src.api.schemas import (
 from src.citations.citations import CitationResult
 from src.chain.rag_chain import rag_chain
 from src.embeddings.embedder import embedding_service
+from src.embeddings.cache import embedding_cache
 from src.errors.exceptions import (
     EmbeddingError,
     InvalidInputError,
@@ -24,6 +25,7 @@ from src.errors.exceptions import (
     PDFProcessingError,
 )
 from src.errors.logging import get_logger
+from src.errors.timing import StepTimer
 from src.ingestion.chunker import chunk_documents
 from src.ingestion.pdf_loader import load_pdf
 from src.memory.conversation import conversation_manager
@@ -42,6 +44,7 @@ async def upload_document(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="Only PDF files are allowed")
 
     logger.info(f"Uploading: {file.filename}")
+    timer = StepTimer("upload")
 
     file_path = settings.data_dir / file.filename
     try:
@@ -49,6 +52,7 @@ async def upload_document(file: UploadFile = File(...)):
             shutil.copyfileobj(file.file, f)
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"Failed to save file: {e}")
+    timer.step("save_file")
 
     try:
         documents = load_pdf(file_path)
@@ -60,6 +64,7 @@ async def upload_document(file: UploadFile = File(...)):
 
     if not documents:
         raise HTTPException(status_code=400, detail="No text could be extracted from the PDF")
+    timer.step("load_pdf")
 
     try:
         chunks = chunk_documents(documents)
@@ -68,6 +73,7 @@ async def upload_document(file: UploadFile = File(...)):
     except Exception as e:
         logger.error(f"Embedding failed: {e}")
         raise HTTPException(status_code=500, detail=f"Embedding generation failed: {e}")
+    timer.step("embed")
 
     try:
         if vector_store.index is None:
@@ -78,6 +84,7 @@ async def upload_document(file: UploadFile = File(...)):
     except Exception as e:
         logger.error(f"Index creation failed: {e}")
         raise HTTPException(status_code=500, detail=f"Vector index failed: {e}")
+    timer.step("index")
 
     logger.info(f"Indexed: {file.filename} ({len(documents)} pages, {len(chunks)} chunks)")
     return UploadResponse(
@@ -135,6 +142,7 @@ async def health_check():
         model=settings.llm_model_name,
         embedding_model=settings.embedding_model_name,
         index_size=vector_store.size,
+        embedding_cache=embedding_cache.stats,
     )
 
 

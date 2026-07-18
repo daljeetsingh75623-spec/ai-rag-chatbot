@@ -46,6 +46,8 @@ class HealthResponse(BaseModel):
     model: str
     embedding_model: str
     index_size: int
+    embedding_cache: dict = {}
+
 
 
 class ErrorResponse(BaseModel):

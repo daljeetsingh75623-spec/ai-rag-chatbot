@@ -2,9 +2,13 @@ from dataclasses import dataclass, field
 from typing import List
 
 from src.chain.prompts import build_prompt
+from src.errors.logging import get_logger
+from src.errors.timing import StepTimer
 from src.llm.nvidia_llm import nvidia_llm
 from src.memory.conversation import conversation_manager
 from src.retrieval.retriever import retriever, RetrievedChunk
+
+logger = get_logger("rag_chain")
 
 
 @dataclass
@@ -43,6 +47,8 @@ class RAGChain:
         Returns:
             RAGResponse with answer, sources, and conversation_id.
         """
+        timer = StepTimer("rag_pipeline")
+
         # Create or use existing conversation
         if conversation_id and self.memory.exists(conversation_id):
             conv_id = conversation_id
@@ -51,19 +57,23 @@ class RAGChain:
 
         # Get chat history
         chat_history = self.memory.get_history_as_text(conv_id)
+        timer.step("history_lookup")
 
         # Retrieve relevant chunks
         chunks = self.retriever.retrieve(question, top_k)
         context = self.retriever.retrieve_context(question, top_k)
+        timer.step("retrieval")
 
         # Build prompt with history
         prompt = build_prompt(question, context, chat_history)
+        timer.step("prompt_build")
 
         # Generate answer
         answer = self.llm.generate(
             system_prompt=prompt["system_prompt"],
             user_prompt=prompt["user_prompt"],
         )
+        timer.step("llm_generate")
 
         # Save to conversation history
         self.memory.add_message(conv_id, "user", question)

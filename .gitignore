@@ -9,7 +9,7 @@ __pycache__/
 dist/
 build/
 *.egg
-
+PROJECT_REFERENCE.md
 # Virtual environment
 venv/
 .venv/
